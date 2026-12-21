@@ -13,7 +13,7 @@
 
 namespace bot_display {
 
-using namespace bot_display;
+using namespace screen;
 
 static spi_device_handle_t lcd;
 
@@ -170,85 +170,138 @@ static void init()
 }
 
 
-// 绘制一整帧画面
-template<class Pixel>
-static void draw(Pixel pixel)
+void draw_rect(
+    int x,
+    int y,
+    int w,
+    int h,
+    Pixel pixel,
+    int value
+)
 {
-    // 每次保存一行像素
-    alignas(4) static uint8_t row[frame::W * 2];
-
-    // 设置列范围
-    cmd(0x2A, {
-        0,
-        uint8_t(x_offset),
-        0,
-        uint8_t(x_offset + frame::W - 1)
-    });
-
-    for (int y = 0; y < frame::H; ++y) {
-
-        for (int x = 0; x < frame::W; ++x) {
-
-            uint16_t c = pixel(x, y);
-
-            row[2*x] = c >> 8;
-            row[2*x+1] = c & 0xFF;
-        }
-
-        uint8_t line = y + y_offset;
-
-        // 设置当前行
-        cmd(0x2B, {
-            0, line, 0, line
-        });
-
-        // 开始写入像素
-        cmd(0x2C);
-
-        send(true, row, sizeof(row));
-    }
-}
-
-
-// 屏幕测试入口
-void run_test()
-{
-    if (!wiring_confirmed) {
-
-        std::puts(
-            "[LCD] Disabled: check board_config.h"
-        );
-
+    // 检查参数，防止越界
+    if (!lcd || !pixel ||
+        w <= 0 || h <= 0 ||
+        w > frame::W || h > frame::H ||
+        x < 0 || y < 0 ||
+        x > frame::W - w ||
+        y > frame::H - h)
+    {
         return;
     }
 
-    init();
+    // 像素缓冲区
+    alignas(4) static uint8_t buffer[frame::W * 2];
 
-    // 依次显示红绿蓝
-    for (auto color : {
-        frame::RED,
-        frame::GREEN,
-        frame::BLUE
-    }) {
+    // 设置绘制区域的 X 坐标
+    cmd(0x2A, {
+        0,
+        uint8_t(x + x_offset),
+        0,
+        uint8_t(x + x_offset + w - 1)
+    });
 
-        draw([color](int, int) {
-            return color;
+    const int rows_per_chunk = frame::W / w;
+
+    for (int top = y;
+         top < y + h;
+         top += rows_per_chunk)
+    {
+        const int left = y + h - top;
+
+        const int rows =
+            left < rows_per_chunk
+            ? left
+            : rows_per_chunk;
+
+        int n = 0;
+
+        // 生成像素数据
+        for (int j = top; j < top + rows; ++j)
+        {
+            for (int i = x; i < x + w; ++i)
+            {
+                const uint16_t c = pixel(i, j, value);
+
+                buffer[n++] = uint8_t(c >> 8);
+                buffer[n++] = uint8_t(c);
+            }
+        }
+
+        // 设置绘制区域的 Y 坐标
+        cmd(0x2B, {
+            0,
+            uint8_t(top + y_offset),
+            0,
+            uint8_t(top + y_offset + rows - 1)
         });
 
-        level(backlight_pin, backlight_high);
+        // 写入像素
+        cmd(0x2C);
 
-        wait_ms(1000);
+        send(true, buffer, n);
     }
 
-    // 显示测试图案
-    draw(frame::pattern);
-
-    wait_ms(5000);
-
-    // 显示糯米猫表情
-    draw(frame::face);
-
-    std::puts("[LCD] Face sent");
+    // 完成整屏绘制后开启背光
+    if (x == 0 && y == 0 &&
+        w == frame::W && h == frame::H)
+    {
+        level(backlight_pin, backlight_high);
+    }
 }
 
+
+// 初始化屏幕
+bool begin(bool color_test)
+{
+    if (!wiring_confirmed)
+    {
+        std::puts("[LCD] Disabled: check board_config.h");
+        return false;
+    }
+
+    // 防止重复初始化
+    if (lcd)
+        return true;
+
+    init();
+
+    // 可选的 RGB 测试
+    if (color_test)
+    {
+        for (auto color : {
+            frame::RED,
+            frame::GREEN,
+            frame::BLUE
+        })
+        {
+            draw_rect(
+                0,
+                0,
+                frame::W,
+                frame::H,
+                [](int, int, int c) {
+                    return uint16_t(c);
+                },
+                color
+            );
+
+            wait_ms(1000);
+        }
+
+        draw_rect(
+            0,
+            0,
+            frame::W,
+            frame::H,
+            frame::pattern,
+            0
+        );
+
+        wait_ms(5000);
+    }
+
+    return true;
 }
+
+}  // namespace bot_display
