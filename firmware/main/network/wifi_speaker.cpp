@@ -24,7 +24,7 @@ constexpr char KEY[] = "mochi-desk-01";
 
 constexpr int RATE = 24000;
 
-constexpr int VOLUME = 12;
+constexpr int VOLUME = 8;
 
 i2s_chan_handle_t tx = nullptr;
 
