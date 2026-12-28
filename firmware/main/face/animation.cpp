@@ -47,6 +47,74 @@ namespace {
 }
 
 
+namespace motion {
+
+int blend(
+    int from,
+    int to,
+    int64_t elapsed
+)
+{
+    if (elapsed <= 0)
+    {
+        return from;
+    }
+
+    if (elapsed >= 160)
+    {
+        return to;
+    }
+
+    const int value =
+        (to - from) * ease(elapsed, 160);
+
+    return from + (
+        value + (value < 0 ? -50 : 50)
+    ) / 100;
+}
+
+
+int thinking_x(int64_t elapsed)
+{
+    const int t =
+        int((elapsed + 600) % 2400);
+
+    const int phase =
+        t <= 1200
+            ? t
+            : 2400 - t;
+
+    return -4 + (
+        8 * ease(phase, 1200) + 50
+    ) / 100;
+}
+
+
+int speaking_open(int64_t elapsed)
+{
+    constexpr int heights[] = {
+        7, 4, 8, 5, 0, 6, 8, 3
+    };
+
+    const int index =
+        int((elapsed / 180) % 8);
+
+    const int t =
+        int(elapsed % 180);
+
+    const int phase =
+        t <= 90
+            ? t
+            : 180 - t;
+
+    return (
+        heights[index] * ease(phase, 90) + 50
+    ) / 100;
+}
+
+}
+
+
 // 计算当前眼睛的睁开程度
 int Blink::openness(int64_t now_ms)
 {

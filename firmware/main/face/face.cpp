@@ -4,6 +4,7 @@
 
 #include "devices/display/display.h"
 #include "devices/display/frame.h"
+#include "botState/bot_state.h"
 
 #include "esp_random.h"
 
@@ -12,7 +13,23 @@
 
 namespace face {
 
+namespace motion {
+
+    int blend(
+        int from,
+        int to,
+        int64_t elapsed
+    );
+
+    int thinking_x(int64_t elapsed);
+
+    int speaking_open(int64_t elapsed);
+
+}
+
 namespace {
+
+using State = bot_state::State;
 
 // ==============================
 // 颜色配置
@@ -35,7 +52,11 @@ constexpr int MOVE_MS = 180;
 constexpr int HOLD_MS = 680;
 
 // 眼睛刷新区域宽度
-constexpr int PATCH_W = EYE_WIDTH + 2 * LOOK_PX;
+constexpr int PATCH_W =
+    EYE_WIDTH + 2 * (LOOK_PX + 2);
+
+constexpr int PATCH_H =
+    EYE_HEIGHT + 14;
 
 
 // 平方函数
@@ -56,6 +77,14 @@ static_assert(
 
 // 当前眼睛的水平偏移量
 int gaze_x = 0;
+
+int gaze_y = 0;
+
+int eye_extra = 0;
+
+int tilt = 0;
+
+int mouth_open = 0;
 
 
 // ==============================
@@ -137,6 +166,30 @@ int look_offset(int64_t now_ms)
 }
 
 
+int eye_coord(
+    int value,
+    int radius
+)
+{
+    if (eye_extra == 0)
+    {
+        return value;
+    }
+
+    const int size =
+        radius + eye_extra;
+
+    const int round_by =
+        value < 0
+            ? -size / 2
+            : size / 2;
+
+    return (
+        value * radius + round_by
+    ) / size;
+}
+
+
 // ==============================
 // 绘制猫脸
 // ==============================
@@ -160,16 +213,28 @@ uint16_t pixel(
     const int dx =
         left ? x - center : center - x;
 
-    const int dy = y - EYE_Y;
+    const int dy =
+        y - EYE_Y - gaze_y +
+        (left ? tilt : -tilt);
 
 
     // 绘制眼睛
-    if (dx >= -11 && dx <= 11 &&
-        dy >= -22 && dy <= 22)
+    if (
+        dx >= -11 - eye_extra &&
+        dx <= 11 + eye_extra &&
+        dy >= -22 - eye_extra &&
+        dy <= 22 + eye_extra
+    )
     {
+        if (!left && tilt > 0)
+        {
+            openness =
+                openness * (100 - 12 * tilt) / 100;
+        }
+
         return eye_pixel(
-            dx,
-            dy,
+            eye_coord(dx, 11),
+            eye_coord(dy, 22),
             openness
         );
     }
@@ -204,6 +269,41 @@ uint16_t pixel(
     }
 
 
+    if (mouth_open > 0 && y >= 83)
+    {
+        const int mx =
+            frame::W / 2 - 1 - u;
+
+        const int my =
+            y - 83;
+
+        const int h =
+            mouth_open + 2;
+
+        if (
+            sq(mx) * sq(h) +
+            49 * sq(my) <= 49 * sq(h)
+        )
+        {
+            if (
+                sq(mx) * sq(h - 2) +
+                25 * sq(my) >= 25 * sq(h - 2)
+            )
+            {
+                return MINT;
+            }
+
+            if (
+                mouth_open >= 4 &&
+                sq(mx) + 3 * sq(my - h + 2) <= 16
+            )
+            {
+                return PINK;
+            }
+        }
+    }
+
+
     // 背景颜色
     return BACKGROUND;
 }
@@ -224,20 +324,142 @@ void update(int64_t now_ms)
     static int previous = -1;
 
 
+    static State last = State::Idle;
+
+    static int64_t entered = 0;
+
+    static int from_x = 0;
+    static int from_y = 0;
+
+    static int from_extra = 0;
+    static int from_tilt = 0;
+
+
+    const State state = bot_state::get();
+
+
+    if (state != last || now_ms < entered)
+    {
+        last = state;
+
+        entered = now_ms;
+
+        from_x = gaze_x;
+        from_y = gaze_y;
+
+        from_extra = eye_extra;
+        from_tilt = tilt;
+    }
+
+
+    const int64_t elapsed =
+        now_ms - entered;
+
+
     // 获取当前睁眼程度
     const int current =
         blink.openness(now_ms);
 
 
     // 获取当前眼睛偏移位置
+    int target_x = 0;
+    int target_y = 0;
+
+    int target_extra = 0;
+    int target_tilt = 0;
+
+    int next_mouth = 0;
+
+
+    switch (state)
+    {
+        case State::Idle:
+        {
+            target_x = look_offset(now_ms);
+
+            break;
+        }
+
+        case State::Listening:
+        {
+            target_extra = 2;
+
+            break;
+        }
+
+        case State::Thinking:
+        {
+            target_x =
+                motion::thinking_x(elapsed);
+
+            target_y = -5;
+
+            break;
+        }
+
+        case State::Speaking:
+        {
+            next_mouth =
+                motion::speaking_open(elapsed);
+
+            break;
+        }
+
+        case State::Error:
+        {
+            target_x = -2;
+
+            target_tilt = 3;
+
+            break;
+        }
+    }
+
+
     const int next_x =
-        look_offset(now_ms);
+        motion::blend(
+            from_x,
+            target_x,
+            elapsed
+        );
+
+    const int next_y =
+        motion::blend(
+            from_y,
+            target_y,
+            elapsed
+        );
+
+    const int extra =
+        motion::blend(
+            from_extra,
+            target_extra,
+            elapsed
+        );
+
+    const int next_tilt =
+        motion::blend(
+            from_tilt,
+            target_tilt,
+            elapsed
+        );
+
+
+    const bool eyes_changed =
+        current != previous ||
+        next_x != gaze_x ||
+        next_y != gaze_y ||
+        extra != eye_extra ||
+        next_tilt != tilt;
+
+
+    const bool mouth_changed =
+        next_mouth != mouth_open;
 
 
     // 如果眼睛没有移动，也没有眨眼
     // 就不需要刷新屏幕
-    if (current == previous &&
-        next_x == gaze_x)
+    if (!eyes_changed && !mouth_changed)
     {
         return;
     }
@@ -245,6 +467,14 @@ void update(int64_t now_ms)
 
     // 更新眼睛位置
     gaze_x = next_x;
+
+    gaze_y = next_y;
+
+    eye_extra = extra;
+
+    tilt = next_tilt;
+
+    mouth_open = next_mouth;
 
 
     // 第一次启动时绘制完整猫脸
@@ -265,11 +495,11 @@ void update(int64_t now_ms)
     }
 
     // 后续只刷新眼睛区域
-    else
+    else if (eyes_changed)
     {
         // 计算刷新区域顶部位置
         const int top =
-            EYE_Y - EYE_HEIGHT / 2;
+            EYE_Y - PATCH_H / 2;
 
 
         // 刷新左眼
@@ -277,7 +507,7 @@ void update(int64_t now_ms)
             LEFT_X - PATCH_W / 2,
             top,
             PATCH_W,
-            EYE_HEIGHT,
+            PATCH_H,
             pixel,
             current
         );
@@ -288,7 +518,7 @@ void update(int64_t now_ms)
             RIGHT_X - PATCH_W / 2,
             top,
             PATCH_W,
-            EYE_HEIGHT,
+            PATCH_H,
             pixel,
             current
         );
@@ -299,6 +529,19 @@ void update(int64_t now_ms)
         {
             std::puts("[face] blink");
         }
+    }
+
+
+    if (previous >= 0 && mouth_changed)
+    {
+        bot_display::draw_rect(
+            frame::W / 2 - 8,
+            83,
+            16,
+            11,
+            pixel,
+            current
+        );
     }
 
 
