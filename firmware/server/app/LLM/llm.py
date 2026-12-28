@@ -1,7 +1,11 @@
-from openai import OpenAI
+from openai import OpenAI, OpenAIError
 from getpass import getpass
 
 from app.conversation.personality import PERSONALITY
+from app.conversation.memory import ConversationMemory
+
+from app.speech.speech_to_text import listen
+from app.speech.text_to_speech import speak
 
 
 # ========================================
@@ -19,10 +23,24 @@ client = OpenAI(api_key=api_key)
 
 
 # ========================================
+# Conversation Memory
+# ========================================
+
+memory = ConversationMemory(max_turns=10)
+
+
+# ========================================
 # Chat with LLM
 # ========================================
 
 def chat(message):
+
+    messages = memory.get_history()
+
+    messages.append({
+        "role": "user",
+        "content": message
+    })
 
     response = client.responses.create(
 
@@ -30,7 +48,7 @@ def chat(message):
 
         instructions=PERSONALITY,
 
-        input=message,
+        input=messages,
 
         reasoning={
             "effort": "none"
@@ -39,7 +57,14 @@ def chat(message):
         store=False
     )
 
-    return response.output_text
+    reply = response.output_text.strip()
+
+    if response.status != "completed" or not reply:
+        raise RuntimeError("Incomplete response")
+
+    memory.add(message, reply)
+
+    return reply
 
 
 # ========================================
@@ -48,18 +73,125 @@ def chat(message):
 
 if __name__ == "__main__":
 
+    voice_enabled = True
+
     print("Mochi Cat is ready!")
+    print("糯米猫使用 AI 合成语音。")
+
+    print("/voice  - Voice input")
+    print("/mute   - Disable voice output")
+    print("/unmute - Enable voice output")
+    print("/memory - Check memory")
+    print("/reset  - Clear memory")
+    print("/exit   - Exit")
 
     while True:
 
-        message = input("You: ")
+        message = input("\nYou: ").strip()
 
-        if message == "exit":
-            break
-
-        if not message.strip():
+        # Ignore empty messages
+        if not message:
             continue
 
-        reply = chat(message)
+        # Exit
+        if message in ("exit", "/exit"):
+            break
 
-        print("Mochi Cat:", reply)
+        # ========================================
+        # Voice Output Control
+        # ========================================
+
+        if message in ("/mute", "/unmute"):
+
+            voice_enabled = message == "/unmute"
+
+            if voice_enabled:
+                print("Voice enabled.")
+            else:
+                print("Voice disabled.")
+
+            continue
+
+        # ========================================
+        # Clear Memory
+        # ========================================
+
+        if message == "/reset":
+
+            memory.clear()
+
+            print("Memory cleared.")
+
+            continue
+
+        # ========================================
+        # Check Memory
+        # ========================================
+
+        if message == "/memory":
+
+            print("Memory count:", memory.count())
+
+            for item in memory.get_history():
+
+                print(
+                    item["role"],
+                    ":",
+                    item["content"]
+                )
+
+            continue
+
+        try:
+
+            # ========================================
+            # Voice Input
+            # ========================================
+
+            if message == "/voice":
+
+                message = listen(
+                    client,
+                    seconds=5
+                )
+
+                if not message:
+
+                    print("没有识别到文字，请重新输入 /voice")
+
+                    continue
+
+                print("You:", message)
+
+            # ========================================
+            # Generate AI Response
+            # ========================================
+
+            reply = chat(message)
+
+            print("Mochi Cat:", reply)
+
+            # ========================================
+            # Voice Output
+            # ========================================
+
+            if voice_enabled:
+
+                try:
+
+                    speak(client, reply)
+
+                except Exception as error:
+
+                    print(
+                        "朗读失败，文字回复已保留：",
+                        error
+                    )
+
+        except (
+            OpenAIError,
+            RuntimeError,
+            ValueError
+        ) as error:
+
+            print("处理失败：", error)
