@@ -1,8 +1,10 @@
 from openai import OpenAI, OpenAIError
 from getpass import getpass
+from http.client import HTTPException
 
 from app.conversation.personality import PERSONALITY
 from app.conversation.memory import ConversationMemory
+from app.conversation.conversation import run_conversation
 
 from app.speech.speech_to_text import listen
 from app.speech.text_to_speech import speak
@@ -35,7 +37,7 @@ memory = ConversationMemory(max_turns=10)
 
 def chat(message):
 
-    messages = memory.get_history()
+    messages = list(memory.get_history())
 
     messages.append({
         "role": "user",
@@ -79,6 +81,7 @@ if __name__ == "__main__":
     print("糯米猫使用 AI 合成语音。")
 
     print("/voice  - Voice input")
+    print("/chat   - Continuous voice chat")
     print("/mute   - Disable voice output")
     print("/unmute - Enable voice output")
     print("/memory - Check memory")
@@ -148,6 +151,12 @@ if __name__ == "__main__":
             # Voice Input
             # ========================================
 
+            if message == "/chat":
+
+                run_conversation(client, chat, voice_enabled)
+
+                continue
+
             if message == "/voice":
 
                 message = listen(
@@ -190,6 +199,8 @@ if __name__ == "__main__":
 
         except (
             OpenAIError,
+            HTTPException,
+            OSError,
             RuntimeError,
             ValueError
         ) as error:
