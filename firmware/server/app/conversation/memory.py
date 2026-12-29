@@ -1,11 +1,11 @@
 import re
 from collections import deque
 
-from app.conversation.memory_search import normalize
+from app.conversation.automatic_memory import comparison_key
 
 
 def fact_text(text):
-    text = re.sub(r"[\s，。！？,.!?]", "", normalize(text))
+    text = re.sub(r"[\s，。！？,.!?]", "", comparison_key(text))
     # 回复常把「我每周…」转述成「你每周…」。
     return re.sub(r"^[我你]的?(?=.{3})", "", text)
 

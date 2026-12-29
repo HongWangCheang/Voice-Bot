@@ -10,10 +10,10 @@ def normalize(text):
 
 
 CATEGORY_PATTERNS = {
-    "个人资料": r"我叫|叫我|名字|姓名|生日|出生|年龄|岁了|住在|家在|专业是|职业是|my name|birthday",
+    "个人资料": r"我叫|叫我|名字|姓名|生日|出生|年龄|岁了|住在|家在|专业是|职业是|我是一名|我学的是|my name|birthday",
     "偏好": r"喜欢|爱吃|爱喝|爱听|讨厌|不爱|偏好|最爱|过敏|忌口|\b(like|prefer|favou?rite|love|hate)\b",
     "日程": r"周[一二三四五六日]|课程|课表|上课|有.{0,8}课|会议|预约|考试|截止|日程|安排|月\d+日|\b(class|meeting|exam|schedule)\b",
-    "习惯": r"习惯|每天|每日|每晚|每早|经常|通常|一般会|总是|起床|睡觉|\b(daily|usually|habit)\b",
+    "习惯": r"习惯|每天|每日|每晚|每早|经常|通常|平时|一般会|总是|起床|睡觉|\b(daily|usually|habit)\b",
     "项目": r"项目|开发|机器人|作品|课题|目标|计划|正在做|\b(project|goal|robot)\b",
 }
 
@@ -64,7 +64,7 @@ def keywords(text):
     return words
 
 
-def relevance(query):
+def relevance(query, *, semantic=None):
     """每个问题只解析一次。返回 0 的记录不会进入模型上下文。"""
     query = normalize(query).strip(" ，。!！?？")
     terms = keywords(query)
@@ -89,6 +89,8 @@ def relevance(query):
         if course_query and (not days or days & other_days):
             bonus += 1
         bonus += 2 * sum(bool(re.search(pattern, text)) for pattern in topics)
+        if semantic is not None:
+            bonus += semantic(text, category)
         return 3 * len(terms & keywords(text)) + 4 * len(days & other_days) + bonus
 
     return score

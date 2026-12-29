@@ -4,8 +4,9 @@ import re
 from dataclasses import dataclass
 from time import monotonic
 
+from app.conversation.automatic_memory import OPT_OUT, comparison_key
 from app.conversation.long_term_memory import Memory
-from app.conversation.memory_search import WEEKDAY, normalize
+from app.conversation.memory_search import WEEKDAY
 
 
 TRIM = " \t\n，,、:：。！!"
@@ -14,6 +15,15 @@ FORGET = r"(?:请你?|麻烦你?)?(?:帮我|替我)?(?:忘记|忘掉|删掉|删�
 CHANGE = r"(?:改到|改为|改成|改在|调整到|换成|变成)"
 REFERENCE = r"(?:刚才|刚刚|上面)?(?:我说的|说的)?(?:这|那|上)(?:个|句|句话|件事|一点|条|条信息)"
 QUESTION = re.compile(r"[?？]|(?:吗|了么|了没|没有|没呢|了啥|了哪些|了什么|了多少|了没啊|没|呢)$")
+AGREE = r"(?:确认|可以[呀啊]?|确定|是的?|好[呀啊的]?|嗯好|对|yes|ok|sure)"
+ACCEPT_SUGGESTION = re.compile(
+    rf"(?:{AGREE}[ ,，]*)?(?:{SAVE}|保存)(?:这个|这件事|吧|一下)?|{AGREE}",
+    re.I,
+)
+DECLINE_SUGGESTION = re.compile(
+    r"(?:取消|先?不用|不要|别记|不需要|算了|不|否|no)(?:记住|记|保存)?[了啦吧]?(?:[,， ]*谢谢)?",
+    re.I,
+)
 PREFERENCE_CHANGE = re.compile(r"现在(?:更|最)喜欢|不再喜欢")
 LIST = re.compile(
     r"(?:你)?(?:都|还)?(?:记住|记得|记下)了?(?:我|关于我)?"
@@ -34,6 +44,8 @@ def parse_memory_request(message):
     text = re.sub(r"^(?:你好小猫|糯米猫|小郑|小猫)[，,、:： ]*", "", text).strip(TRIM)
     if LIST.fullmatch(text):
         return "/list", ""
+    if OPT_OUT.search(text.casefold()) and not re.match(FORGET, text):
+        return None
     if QUESTION.search(text) or re.match(r"^(?:你)?记住(?:了|没有|啥|什么|哪些)", text):
         return None
 
@@ -46,6 +58,8 @@ def parse_memory_request(message):
         return "/remember", reference[1]
     suffix = re.fullmatch(r"(.+?)[，, ]+(?:请)?(?:帮我|替我)记(?:下|住|牢)(?:吧|哦)?", text)
     if suffix and not re.search(r"别|不要|不用|举例|比如", suffix[1]):
+        if re.fullmatch(AGREE, suffix[1], re.I):
+            return "/remember", ""
         return "/remember", suffix[1]
 
     match = re.match(FORGET, text)
@@ -163,7 +177,7 @@ class MemoryCommands:
             explicit = re.match(r"^(?:你好小猫|糯米猫|小郑|小猫)?[，, ]*(?:请|帮我|替我|麻烦)", message.strip())
             return self._forget(content, bool(explicit))
 
-        if not content:
+        if not content or content in ("吧", "啦", "哦"):
             return "你想让我记住什么？请告诉我具体的内容。"
         if re.fullmatch(REFERENCE, content) or content in ("它", "刚才说的", "刚才那句"):
             latest = latest.strip(TRIM)
@@ -197,22 +211,34 @@ class MemoryCommands:
         if profile or PREFERENCE_CHANGE.search(content) or re.search(r"最喜欢的.{1,8}是", content):
             return self.store.search(content)
 
-        text = normalize(content)
+        text = comparison_key(content)
+        if content.startswith(("我喜欢", "我不喜欢")):
+            if content.startswith("我喜欢"):
+                opposite = content.replace("我喜欢", "我不喜欢", 1)
+            else:
+                opposite = content.replace("我不喜欢", "我喜欢", 1)
+            match = self.store.find_exact(opposite)
+            if match:
+                return [match]
+
         if WEEKDAY.search(text):
             subject = WEEKDAY.sub("", text)
             matches = self.store.search(subject)
             if action == "/remember":
                 # 只有星期发生变化时才视为同一日程，允许另记不同的课。
-                return [item for item in matches if WEEKDAY.sub("", normalize(item.content)) == subject]
+                return [item for item in matches if WEEKDAY.sub("", comparison_key(item.content)) == subject]
             return matches
 
         if action == "/change":
             return self.store.search(content)
         return []
 
-    def _save(self, content, action="/remember"):
+    def suggest(self, content):
+        return self._save(content, ask_first=True)
+
+    def _save(self, content, action="/remember", *, ask_first=False):
         if self.store.find_exact(content):
-            if action == "/correction":
+            if ask_first or action == "/correction":
                 return None
             return "这件事我已经记住啦。"
 
@@ -223,6 +249,10 @@ class MemoryCommands:
             return None
         if action == "/change":
             return "没有找到要更新的记忆。可以输入 /memory 查看编号，再用 /update 修改。"
+
+        if ask_first:
+            self.pending = Pending("suggest", content, [], monotonic() + 60)
+            return f"要我帮你记住“{content}”吗？"
 
         if self.store.add(content):
             return "记住啦，以后我也会记得。"
@@ -259,6 +289,14 @@ class MemoryCommands:
         return f"把“{item.content}”更新为“{new}”吗？请说确认或取消。"
 
     def _confirm(self, text, pending):
+        if pending.action == "suggest":
+            answer = text.strip(".")
+            if ACCEPT_SUGGESTION.fullmatch(answer):
+                return self._save(pending.content)
+            if DECLINE_SUGGESTION.fullmatch(answer):
+                return "好，这条就不保存了。"
+            return None
+
         if text in ("取消", "不用了", "不要", "算了", "不", "否"):
             return "好，已取消。"
 
@@ -302,4 +340,3 @@ class MemoryCommands:
         if replacement is None:
             return "这条长期记忆已经删除啦。"
         return "这条长期记忆已经更新啦。"
-c

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from app.conversation.memory_search import classify, relevance
+from app.conversation.semantic_memory import needs_expansion, semantic_bonus
 
 
 class Memory(NamedTuple):
@@ -106,8 +107,27 @@ class LongTermMemory:
 
 
     def search(self, query, limit=4):
+        return self._rank(relevance(query), limit)
+
+
+    def recall(self, query, limit=4, *, expand=None):
+        # 只在聊天时使用语义匹配，更新和删除仍走原来的 search。
+        score = relevance(query, semantic=semantic_bonus(query))
+        matches = self._rank(score, limit)
+        if matches or expand is None or not needs_expansion(query) or not self.entries(limit=1):
+            return matches
+
+        # 等数据库连接关闭后再请求检索词，返回时按最新记录重新排序。
+        hints = expand(query)
+        if not hints:
+            return matches
+        score = relevance(query, semantic=semantic_bonus(query, hints))
+        return self._rank(score, min(limit, 2))
+
+
+    def _rank(self, score, limit):
         with self._connect() as connection:
-            connection.create_function("relevance", 2, relevance(query))
+            connection.create_function("relevance", 2, score)
             rows = connection.execute("""
                 SELECT id, content, category, relevance(content, category) AS score
                 FROM memories
