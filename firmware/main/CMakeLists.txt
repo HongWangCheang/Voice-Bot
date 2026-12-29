@@ -16,6 +16,7 @@ idf_component_register(
         "network/wifi_manager.cpp"
         "network/wifi_speaker.cpp"
         "network/wifi_microphone.cpp"
+        "network/wake_word.cpp"
 
     INCLUDE_DIRS
         "."
@@ -25,6 +26,8 @@ idf_component_register(
         esp_driver_spi
         esp_driver_i2s
         esp_timer
+        esp_psram
+        esp_partition
         esp_wifi
         esp_event
         esp_netif

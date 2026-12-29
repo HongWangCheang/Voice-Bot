@@ -12,6 +12,8 @@
 
 #include "botState/bot_state.h"
 
+#include "wake_word.h"
+
 namespace wifi_speaker {
 
 namespace {
@@ -159,6 +161,17 @@ esp_err_t play(httpd_req_t* req)
 
         return ESP_FAIL;
     }
+
+
+    // ========================================
+    // Wake Word Audio Control
+    // ========================================
+
+    if (!wake_word::allow_audio(req))
+    {
+        return ESP_FAIL;
+    }
+
 
     ESP_LOGI(
         "mochi_audio",
@@ -338,6 +351,7 @@ esp_err_t start()
 
     cfg.server_port = 8080;
     cfg.stack_size = 6144;
+    cfg.max_uri_handlers = 12;
 
     if (err == ESP_OK)
     {
@@ -409,8 +423,14 @@ esp_err_t start()
 
         route.method = HTTP_POST;
 
-        route.handler = [](httpd_req_t* req)
+        route.handler = [](httpd_req_t* req) -> esp_err_t
         {
+            // 检查语音唤醒是否允许录音
+            if (!wake_word::allow_audio(req))
+            {
+                return ESP_FAIL;
+            }
+
             return wifi_microphone::record(
                 req,
                 MIC_KEY
@@ -425,6 +445,25 @@ esp_err_t start()
         ESP_LOGI(
             "mochi_mic",
             "POST /record: %s",
+            esp_err_to_name(err)
+        );
+    }
+
+
+    // ========================================
+    // Register Wake Word Endpoint
+    // ========================================
+
+    if (err == ESP_OK)
+    {
+        err = wake_word::attach(
+            server,
+            MIC_KEY
+        );
+
+        ESP_LOGI(
+            "mochi_wake",
+            "Wake Word attach: %s",
             esp_err_to_name(err)
         );
     }

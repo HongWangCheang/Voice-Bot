@@ -9,6 +9,11 @@ from app.conversation.conversation import run_conversation
 from app.speech.speech_to_text import listen
 from app.speech.text_to_speech import speak
 
+from app.conversation.conversation import (
+    run_conversation,
+    run_wake_mode
+)
+
 
 # ========================================
 # API Key
@@ -82,6 +87,7 @@ if __name__ == "__main__":
 
     print("/voice  - Voice input")
     print("/chat   - Continuous voice chat")
+    print("/wake   - Wake word mode")
     print("/mute   - Disable voice output")
     print("/unmute - Enable voice output")
     print("/memory - Check memory")
@@ -151,9 +157,23 @@ if __name__ == "__main__":
             # Voice Input
             # ========================================
 
+            if message == "/wake":
+
+                run_wake_mode(
+                    client,
+                    chat,
+                    voice_enabled
+                )
+
+                continue
+
             if message == "/chat":
 
-                run_conversation(client, chat, voice_enabled)
+                run_conversation(
+                    client,
+                    chat,
+                    voice_enabled
+                )
 
                 continue
 

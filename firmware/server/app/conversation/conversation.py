@@ -2,39 +2,18 @@ from time import sleep
 
 from app.speech.speech_to_text import listen
 from app.speech.text_to_speech import speak
+from app.speech.wake_word import wait_for_wake
 
-
-# ========================================
-# Conversation Configuration
-# ========================================
 
 LISTEN_SECONDS = 9
 
 AFTER_PLAYBACK_SECONDS = 0.3
 
-# 每次等待约 4 秒
-# 3 次约为 12 秒
-FOLLOW_UP_ATTEMPTS = 3
-
-
-# ========================================
-# Stop Phrases
-# ========================================
 
 STOP_PHRASES = {
-    "结束对话",
-    "退出对话",
-    "停止对话",
-    "结束聊天",
-    "结束连续对话",
-    "退出连续对话",
-    "先这样吧",
-    "先聊到这里",
-    "不聊了",
-    "先不聊了",
-    "先这样",
-    "再见",
-    "拜拜",
+    "结束对话", "退出对话", "停止对话", "结束聊天",
+    "结束连续对话", "退出连续对话", "先这样吧", "先聊到这里",
+    "不聊了", "先不聊了", "先这样", "再见", "拜拜",
 }
 
 
@@ -54,10 +33,6 @@ def is_stop_phrase(text):
     return phrase in STOP_PHRASES
 
 
-# ========================================
-# Continuous Conversation
-# ========================================
-
 def run_conversation(
     client,
     chat,
@@ -70,23 +45,18 @@ def run_conversation(
             "当前已静音，请先输入 /unmute，再输入 /chat。"
         )
 
-        return
+        return False
 
     print(
-        "连续对话已开启。说“结束对话”或按 Ctrl+C 退出。"
+        "连续对话已开启。"
+        "说“结束对话”或按 Ctrl+C 退出。"
     )
-
-    # 第一次保持原来的等待时间
-    attempts_left = 1
 
     try:
 
         while True:
 
-            print(
-                "[Chat] 请说话…",
-                flush=True
-            )
+            print("[Chat] 请说话…")
 
             message = (
                 listen(
@@ -95,35 +65,15 @@ def run_conversation(
                 ) or ""
             ).strip()
 
-            # ========================================
-            # Wait for Speech
-            # ========================================
-
             if not message:
 
-                attempts_left -= 1
-
-                if attempts_left <= 0:
-
-                    print(
-                        "[Chat] 没有听到新的内容，"
-                        "已结束连续对话。"
-                    )
-
-                    return
-
                 print(
-                    "[Chat] 还在等你说下一句…",
-                    flush=True
+                    "[Chat] 没听清，已结束连续对话。"
                 )
 
-                continue
+                return True
 
             print("You:", message)
-
-            # ========================================
-            # Generate AI Response
-            # ========================================
 
             # 复用原来的 chat，记忆只更新一次
             stopping = is_stop_phrase(message)
@@ -137,17 +87,12 @@ def run_conversation(
             if not reply or not reply.strip():
 
                 print(
-                    "[Chat] 没有收到回复，"
-                    "已结束连续对话。"
+                    "[Chat] 没有收到回复，已结束连续对话。"
                 )
 
-                return
+                return False
 
             print("Mochi Cat:", reply)
-
-            # ========================================
-            # Voice Output
-            # ========================================
 
             try:
 
@@ -160,18 +105,11 @@ def run_conversation(
                     error
                 )
 
-                return
-
-            # ========================================
-            # End Conversation
-            # ========================================
+                return False
 
             if stopping:
 
-                return
-
-            # 每次回答完，都重新给你三次等待机会
-            attempts_left = FOLLOW_UP_ATTEMPTS
+                return True
 
             # 等 ESP32 播放完毕，再给扬声器留一点消音时间
             sleep(AFTER_PLAYBACK_SECONDS)
@@ -179,3 +117,61 @@ def run_conversation(
     except KeyboardInterrupt:
 
         print("\n[Chat] 已结束连续对话。")
+
+        return False
+
+
+# ========================================
+# Wake Word Mode
+# ========================================
+
+def run_wake_mode(
+    client,
+    chat,
+    voice_enabled=True
+):
+
+    if not voice_enabled:
+
+        print(
+            "请先输入 /unmute，再输入 /wake。"
+        )
+
+        return
+
+    try:
+
+        while True:
+
+            wait_for_wake()
+
+            print("[Wake] 已唤醒。")
+
+            try:
+
+                speak(client, "我在呀。")
+
+            except Exception as error:
+
+                print(
+                    "唤醒回应播放失败：",
+                    error
+                )
+
+                return
+
+            sleep(AFTER_PLAYBACK_SECONDS)
+
+            if not run_conversation(
+                client,
+                chat,
+                voice_enabled
+            ):
+
+                return
+
+            sleep(AFTER_PLAYBACK_SECONDS)
+
+    except KeyboardInterrupt:
+
+        print("\n[Wake] 已退出语音唤醒。")
