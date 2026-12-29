@@ -37,7 +37,9 @@ def run_conversation(
     client,
     chat,
     voice_enabled=True,
-    on_end=None
+    on_end=None,
+    *,
+    speak_reply=None
 ):
 
     if not voice_enabled:
@@ -97,7 +99,9 @@ def run_conversation(
 
             try:
 
-                speak(client, reply)
+                # 告别语使用默认语气，不继承上一轮的情绪。
+                speaker = speak if stopping or speak_reply is None else speak_reply
+                speaker(client, reply)
 
             except Exception as error:
 
@@ -135,7 +139,9 @@ def run_wake_mode(
     client,
     chat,
     voice_enabled=True,
-    on_end=None
+    on_end=None,
+    *,
+    speak_reply=None
 ):
 
     if not voice_enabled:
@@ -173,7 +179,8 @@ def run_wake_mode(
                 client,
                 chat,
                 voice_enabled,
-                on_end=on_end
+                on_end=on_end,
+                speak_reply=speak_reply
             ):
 
                 return
