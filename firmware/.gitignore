@@ -1,3 +1,4 @@
 
 /main/network/mic_key.h
 /server/.mic_key
+/server/data/memory.db*

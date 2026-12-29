@@ -1,4 +1,13 @@
+import re
 from collections import deque
+
+from app.conversation.memory_search import normalize
+
+
+def fact_text(text):
+    text = re.sub(r"[\s，。！？,.!?]", "", normalize(text))
+    # 回复常把「我每周…」转述成「你每周…」。
+    return re.sub(r"^[我你]的?(?=.{3})", "", text)
 
 
 class ConversationMemory:
@@ -10,10 +19,10 @@ class ConversationMemory:
 
 
     # 保存一轮完整的对话
-    def add(self, user_message, assistant_message):
+    def add(self, user_message, assistant_message, memory_ids=()):
 
         self.history.append(
-            (user_message, assistant_message)
+            (user_message, assistant_message, tuple(memory_ids))
         )
 
 
@@ -22,7 +31,7 @@ class ConversationMemory:
 
         messages = []
 
-        for user, assistant in self.history:
+        for user, assistant, _ in self.history:
 
             messages.append({
                 "role": "user",
@@ -35,6 +44,20 @@ class ConversationMemory:
             })
 
         return messages
+
+
+    def discard(self, item):
+        # 清理用过旧事实的问答，也覆盖保存前用户刚说过的原句。
+        old_text = fact_text(item.content) or item.content
+        self.history = deque(
+            (
+                (user, reply, ids) for user, reply, ids in self.history
+                if item.id not in ids
+                and old_text not in fact_text(user)
+                and old_text not in fact_text(reply)
+            ),
+            maxlen=self.history.maxlen
+        )
 
 
     # 清空记忆

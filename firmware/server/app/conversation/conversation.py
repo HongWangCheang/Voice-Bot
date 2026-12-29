@@ -36,7 +36,8 @@ def is_stop_phrase(text):
 def run_conversation(
     client,
     chat,
-    voice_enabled=True
+    voice_enabled=True,
+    on_end=None
 ):
 
     if not voice_enabled:
@@ -120,6 +121,11 @@ def run_conversation(
 
         return False
 
+    finally:
+
+        if on_end is not None:
+            on_end()
+
 
 # ========================================
 # Wake Word Mode
@@ -128,7 +134,8 @@ def run_conversation(
 def run_wake_mode(
     client,
     chat,
-    voice_enabled=True
+    voice_enabled=True,
+    on_end=None
 ):
 
     if not voice_enabled:
@@ -165,7 +172,8 @@ def run_wake_mode(
             if not run_conversation(
                 client,
                 chat,
-                voice_enabled
+                voice_enabled,
+                on_end=on_end
             ):
 
                 return
