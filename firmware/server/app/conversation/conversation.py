@@ -39,7 +39,8 @@ def run_conversation(
     voice_enabled=True,
     on_end=None,
     *,
-    speak_reply=None
+    speak_reply=None,
+    on_idle=None
 ):
 
     if not voice_enabled:
@@ -58,6 +59,9 @@ def run_conversation(
     try:
 
         while True:
+
+            if on_idle is not None:
+                on_idle()
 
             print("[Chat] 请说话…")
 
@@ -141,7 +145,8 @@ def run_wake_mode(
     voice_enabled=True,
     on_end=None,
     *,
-    speak_reply=None
+    speak_reply=None,
+    on_idle=None
 ):
 
     if not voice_enabled:
@@ -156,7 +161,7 @@ def run_wake_mode(
 
         while True:
 
-            wait_for_wake()
+            wait_for_wake(on_idle=on_idle)
 
             print("[Wake] 已唤醒。")
 
@@ -180,7 +185,8 @@ def run_wake_mode(
                 chat,
                 voice_enabled,
                 on_end=on_end,
-                speak_reply=speak_reply
+                speak_reply=speak_reply,
+                on_idle=on_idle
             ):
 
                 return

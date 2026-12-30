@@ -30,6 +30,7 @@ namespace motion {
 namespace {
 
 using State = bot_state::State;
+using Expression = bot_state::Expression;
 
 // ==============================
 // 颜色配置
@@ -85,6 +86,91 @@ int eye_extra = 0;
 int tilt = 0;
 
 int mouth_open = 0;
+
+// 这些绘制参数只在显示任务中更新。
+Expression displayed_expression = Expression::Neutral;
+EyeShape eye_shape{};
+int resting_open = 100;
+
+struct Pose
+{
+    int y = 0;
+    int extra = 0;
+    int tilt = 0;
+    int openness = 100;
+    EyeShape eyes{};
+    int mouth_height = 8;
+};
+
+int nod(int64_t elapsed, int depth)
+{
+    const int64_t phase = elapsed % 2800;
+    return motion::blend(0, depth, phase - 260)
+         - motion::blend(0, depth, phase - 480);
+}
+
+Pose speaking_pose(Expression expression, int64_t elapsed)
+{
+    Pose pose;
+    switch (expression)
+    {
+        case Expression::Happy:
+            pose.y = -1 - nod(elapsed, 2);
+            pose.extra = 1;
+            pose.openness = 17;
+            pose.eyes.arch = 9;
+            break;
+
+        case Expression::Comfort:
+            pose.y = 2;
+            pose.openness = 59;
+            pose.eyes.slant = -6;
+            pose.eyes.glint = 1;
+            pose.mouth_height = 5;
+            break;
+
+        case Expression::Soothe:
+            pose.y = 1;
+            pose.extra = 2;
+            pose.openness = 78;
+            pose.eyes.slant = -3;
+            pose.eyes.glint = 2;
+            pose.mouth_height = 6;
+            break;
+
+        case Expression::Calm:
+            pose.openness = 54;
+            pose.mouth_height = 6;
+            break;
+
+        case Expression::Encourage:
+            pose.y = -1 + nod(elapsed, 3);
+            pose.extra = 1;
+            pose.tilt = 1;
+            pose.eyes.glint = 2;
+            break;
+
+        case Expression::Sleepy:
+            pose.y = 3;
+            pose.tilt = 1;
+            pose.openness = 28;
+            pose.mouth_height = 4;
+            break;
+
+        case Expression::Warm:
+            pose.extra = 1;
+            pose.tilt = 2;
+            pose.openness = 82;
+            pose.eyes.arch = 3;
+            pose.eyes.glint = 2;
+            pose.mouth_height = 6;
+            break;
+
+        case Expression::Neutral:
+            break;
+    }
+    return pose;
+}
 
 
 // ==============================
@@ -235,7 +321,8 @@ uint16_t pixel(
         return eye_pixel(
             eye_coord(dx, 11),
             eye_coord(dy, 22),
-            openness
+            openness,
+            eye_shape
         );
     }
 
@@ -243,6 +330,32 @@ uint16_t pixel(
     // 保持其他五官固定
     const int u =
         left ? x : frame::W - 1 - x;
+
+    // 两侧的小星光和爱心都在现有眼睛刷新区域内。
+    if (displayed_expression == Expression::Happy)
+    {
+        const int sx = u - 28;
+        const int sy = y - 35 - gaze_y;
+        if ((sx == 0 && sq(sy) <= 16) ||
+            (sy == 0 && sq(sx) <= 9) ||
+            sq(sx) + sq(sy) <= 2)
+        {
+            return WHITE;
+        }
+    }
+    else if (displayed_expression == Expression::Warm)
+    {
+        static constexpr uint8_t heart[] = {
+            0x36, 0x7F, 0x7F, 0x3E, 0x1C, 0x08
+        };
+        const int hx = u - 25;
+        const int hy = y - 66 - gaze_y;
+        if (hx >= 0 && hx < 7 && hy >= 0 && hy < 6 &&
+            (heart[hy] & (1u << hx)))
+        {
+            return PINK;
+        }
+    }
 
 
     // 绘制腮红
@@ -333,12 +446,17 @@ void update(int64_t now_ms)
 
     static int from_extra = 0;
     static int from_tilt = 0;
+    static int from_open = 100;
+    static EyeShape from_shape{};
 
 
-    const State state = bot_state::get();
+    const auto snapshot = bot_state::snapshot();
+    const State state = snapshot.state;
+    const bool expression_changed =
+        snapshot.expression != displayed_expression;
 
 
-    if (state != last || now_ms < entered)
+    if (state != last || expression_changed || now_ms < entered)
     {
         last = state;
 
@@ -349,6 +467,8 @@ void update(int64_t now_ms)
 
         from_extra = eye_extra;
         from_tilt = tilt;
+        from_open = resting_open;
+        from_shape = eye_shape;
     }
 
 
@@ -357,8 +477,15 @@ void update(int64_t now_ms)
 
 
     // 获取当前睁眼程度
-    const int current =
-        blink.openness(now_ms);
+    const Pose pose = speaking_pose(snapshot.expression, elapsed);
+    resting_open = motion::blend(from_open, pose.openness, elapsed);
+    const int current = (blink.openness(now_ms) * resting_open + 50) / 100;
+
+    const EyeShape next_shape{
+        motion::blend(from_shape.arch, pose.eyes.arch, elapsed),
+        motion::blend(from_shape.slant, pose.eyes.slant, elapsed),
+        motion::blend(from_shape.glint, pose.eyes.glint, elapsed)
+    };
 
 
     // 获取当前眼睛偏移位置
@@ -399,8 +526,10 @@ void update(int64_t now_ms)
 
         case State::Speaking:
         {
-            next_mouth =
-                motion::speaking_open(elapsed);
+            target_y = pose.y;
+            target_extra = pose.extra;
+            target_tilt = pose.tilt;
+            next_mouth = (motion::speaking_open(elapsed) * pose.mouth_height + 4) / 8;
 
             break;
         }
@@ -446,6 +575,10 @@ void update(int64_t now_ms)
 
 
     const bool eyes_changed =
+        expression_changed ||
+        next_shape.arch != eye_shape.arch ||
+        next_shape.slant != eye_shape.slant ||
+        next_shape.glint != eye_shape.glint ||
         current != previous ||
         next_x != gaze_x ||
         next_y != gaze_y ||
@@ -473,6 +606,9 @@ void update(int64_t now_ms)
     eye_extra = extra;
 
     tilt = next_tilt;
+
+    eye_shape = next_shape;
+    displayed_expression = snapshot.expression;
 
     mouth_open = next_mouth;
 

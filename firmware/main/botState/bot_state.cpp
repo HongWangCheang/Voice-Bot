@@ -27,7 +27,7 @@ namespace
 
     std::mutex stateMutex;
 
-    State current = State::Idle;
+    Snapshot current{State::Idle, Expression::Neutral};
 
     int64_t deadline = 0;
 
@@ -59,9 +59,9 @@ namespace
             return;
         }
 
-        const State previous = current;
+        const State previous = current.state;
 
-        current = State::Idle;
+        current = {State::Idle, Expression::Neutral};
 
         deadline = 0;
 
@@ -156,7 +156,7 @@ esp_err_t init()
     ESP_LOGI(
         TAG,
         "Ready: %s",
-        name(current)
+        name(current.state)
     );
 
     return ESP_OK;
@@ -168,6 +168,11 @@ esp_err_t init()
 // ========================================
 
 State get()
+{
+    return snapshot().state;
+}
+
+Snapshot snapshot()
 {
     std::lock_guard<std::mutex> lock(
         stateMutex
@@ -181,7 +186,7 @@ State get()
 // Set current state
 // ========================================
 
-void set(State next)
+void set(State next, Expression expression)
 {
     State previous;
 
@@ -190,9 +195,13 @@ void set(State next)
             stateMutex
         );
 
-        previous = current;
+        previous = current.state;
 
-        current = next;
+        // 表情只属于当前语音。回到待机、录音、思考或出错时都自动清除。
+        current = {
+            next,
+            next == State::Speaking ? expression : Expression::Neutral
+        };
 
         // ========================================
         // Configure automatic state recovery

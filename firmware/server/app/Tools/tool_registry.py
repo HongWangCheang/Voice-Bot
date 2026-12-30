@@ -69,7 +69,7 @@ class ToolRegistry:
         return [tool.definition() for tool in self._tools.values()]
 
 
-def build_registry():
+def build_registry(memory_tools=None, reminder_tools=None):
     registry = ToolRegistry()
     clock = TimeTools()
     registry.register(
@@ -78,4 +78,38 @@ def build_registry():
     )
     registry.register(clock.get_current_date, "查询服务器本地今天的公历日期，返回年、月、日。")
     registry.register(clock.get_day_of_week, "查询服务器本地今天是星期几，同时返回对应日期。")
+    if memory_tools is not None:
+        registry.register(
+            memory_tools.search_memory,
+            "按具体主题 query 查找用户已保存的长期记忆。只读，返回相关原文、类别和编号。",
+        )
+        registry.register(
+            memory_tools.save_memory,
+            "用户明确要求记住一件事时，用本轮原话中的事实作为 content 提交保存请求，等待本人确认。",
+        )
+        registry.register(
+            memory_tools.update_memory,
+            "提交更新请求。query 是本轮提到的旧记忆主题，new_content 是用户说出的新内容或改期原句。等待本人确认。",
+        )
+        registry.register(
+            memory_tools.delete_memory,
+            "用户明确要求忘记一件事时，传入本轮原话中的具体主题 query。一次一条，等待本人确认。",
+        )
+    if reminder_tools is not None:
+        registry.register(
+            reminder_tools.create_reminder,
+            "创建一条提醒。content 是要做的事，when 逐字摘取完整时间，保留每天、每周、上午、下午等。缺少时间用空字符串。",
+        )
+        registry.register(
+            reminder_tools.list_reminders,
+            "查询当前有效提醒。按用户指定的今天、明天、本周等筛选，最多返回八条和总数。",
+        )
+        registry.register(
+            reminder_tools.update_reminder,
+            "修改一条提醒。target 用用户给出的原事项关键词、编号或“刚才”。when 是新时间，new_content 是新事项，未改的字段传空字符串。",
+        )
+        registry.register(
+            reminder_tools.cancel_reminder,
+            "取消一条提醒。target 逐字摘取用户给出的事项关键词、提醒编号或“刚才”，不含“的提醒”。",
+        )
     return registry

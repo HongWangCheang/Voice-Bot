@@ -5,14 +5,17 @@ namespace face {
     uint16_t eye_pixel(
         int dx,
         int dy,
-        int openness
+        int openness,
+        const EyeShape& shape
     )
     {
         // dx 和 dy 是相对于眼睛中心的坐标
         const int xx = dx * dx;
 
         // 闭眼时的弧线
-        const int lid = 4 + xx / 21;
+        const int lid = 4 + xx / 21
+            + shape.arch * (xx - 100) / 100
+            + shape.slant * dx / 11;
 
         // 上眼皮
         const int top =
@@ -43,8 +46,17 @@ namespace face {
         }
 
         // 绘制白色高光
+        const int radius = 5 - shape.arch / 3;
+        const int highlight_y = dy + 11 - shape.arch / 2;
         if ((dx + 4) * (dx + 4) +
-            (dy + 11) * (dy + 11) <= 25)
+            highlight_y * highlight_y <= radius * radius)
+        {
+            return WHITE;
+        }
+
+        if (shape.glint > 0 &&
+            (dx - 3) * (dx - 3) + (dy + 4) * (dy + 4)
+                <= shape.glint * shape.glint)
         {
             return WHITE;
         }

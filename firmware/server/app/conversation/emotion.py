@@ -11,6 +11,7 @@ class Mood:
     guidance: str
     voice: str | None = None
     allow_suggestion: bool = False
+    expression: str = "neutral"
 
 
 MOODS = {
@@ -24,40 +25,48 @@ MOODS = {
         "用户开心、兴奋或分享好消息。一起高兴，回应让用户开心的具体细节，避免夸张吹捧。",
         "声音明亮，带一点笑意，节奏轻快自然，不要尖叫或刻意卖萌。",
         allow_suggestion=True,
+        expression="happy",
     ),
     "sad": Mood(
         "温柔陪伴",
         "用户难过、失落或委屈。先接住具体的感受，给倾诉留空间，别急着劝开心。",
         "轻柔、温暖，稍慢一些，句间自然停顿，不要故作悲伤。",
+        expression="comfort",
     ),
     "anxious": Mood(
         "安抚",
         "用户担心、紧张或害怕。先回应担忧，必要时给一个可做的小步骤，不作保证。",
         "声音温和稳定，节奏均匀，短句之间留一点停顿，不要催促。",
+        expression="soothe",
     ),
     "angry": Mood(
         "沉稳",
         "用户生气。尊重不满，不煽动对立。若是你出错，简短承认并直接修正。",
         "声音平和克制，语速适中，吐字清楚，不调侃，不模仿怒气。",
+        expression="calm",
     ),
     "frustrated": Mood(
         "耐心鼓励",
         "用户烦躁、受挫或遇到困难。理解卡住的地方，用户求助时先给出最有用的一步。",
         "亲切而有耐心，略放慢语速，语气坚定，避免说教。",
+        expression="encourage",
     ),
     "tired": Mood(
         "轻声陪伴",
         "用户疲惫、困倦。简短轻声地回应，减少追问，避免反复提醒休息。",
         "声音轻一些，语速稍慢，句尾放松，保持清晰，不用耳语。",
+        expression="sleepy",
     ),
     "lonely": Mood(
         "暖心陪伴",
         "用户孤单或想找人聊天。温暖地陪聊，尊重现实中的人际关系，不暗示排他依赖。",
         "使用亲切、柔和的日常聊天语气，节奏舒缓，像在认真倾听。",
+        expression="warm",
     ),
 }
 
 NEUTRAL = MOODS["neutral"]
+EXPRESSION_CODES = frozenset(mood.expression for mood in MOODS.values())
 CARRY_SECONDS = 180
 
 # 在同一次对话请求里生成情绪判断和回复。只有 reply 的正文可以朗读或进入历史。

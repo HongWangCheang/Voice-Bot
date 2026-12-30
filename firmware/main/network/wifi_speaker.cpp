@@ -32,6 +32,44 @@ i2s_chan_handle_t tx = nullptr;
 
 httpd_handle_t server = nullptr;
 
+bot_state::Expression playback_expression(httpd_req_t* req)
+{
+    using Expression = bot_state::Expression;
+
+    char value[16]{};
+    if (httpd_req_get_hdr_value_str(
+            req, "X-Mochi-Expression", value, sizeof(value)
+        ) != ESP_OK)
+    {
+        return Expression::Neutral;
+    }
+
+    struct Mapping
+    {
+        const char* code;
+        Expression expression;
+    };
+    static constexpr Mapping expressions[] = {
+        {"neutral",   Expression::Neutral},
+        {"happy",     Expression::Happy},
+        {"comfort",   Expression::Comfort},
+        {"soothe",    Expression::Soothe},
+        {"calm",      Expression::Calm},
+        {"encourage", Expression::Encourage},
+        {"sleepy",    Expression::Sleepy},
+        {"warm",      Expression::Warm},
+    };
+
+    for (const auto& entry : expressions)
+    {
+        if (std::strcmp(value, entry.code) == 0)
+        {
+            return entry.expression;
+        }
+    }
+    return Expression::Neutral;
+}
+
 
 // ========================================
 // Receive and Play Audio
@@ -183,7 +221,8 @@ esp_err_t play(httpd_req_t* req)
     // 进入说话状态
 
     bot_state::set(
-        bot_state::State::Speaking
+        bot_state::State::Speaking,
+        playback_expression(req)
     );
 
     auto err = i2s_channel_enable(tx);

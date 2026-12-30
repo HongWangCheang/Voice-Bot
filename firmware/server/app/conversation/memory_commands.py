@@ -123,6 +123,13 @@ def changed_text(old, request):
     return f"{subject}是{after}"
 
 
+@dataclass(frozen=True)
+class MemoryChange:
+    action: str
+    query: str = ""
+    content: str = ""
+
+
 @dataclass
 class Pending:
     action: str
@@ -235,6 +242,23 @@ class MemoryCommands:
 
     def suggest(self, content):
         return self._save(content, ask_first=True)
+
+    def propose_change(self, change: MemoryChange):
+        # 只在本轮模型回复完成后开启确认窗口，工具本身无权执行确认。
+        if change.action == "save" and change.content:
+            return self.suggest(change.content) or "这件事我已经记住啦。"
+
+        if change.action == "delete" and change.query:
+            return self._forget(change.query, explicit=False)
+
+        if change.action == "update" and change.query and change.content:
+            exact = self.store.find_exact(change.query)
+            choices = [exact] if exact else self.store.search(change.query)
+            if not choices:
+                return "没有找到要更新的记忆，请再说一下原来的内容。"
+            return self._propose("update", change.content, choices)
+
+        return "请说清楚要保存、修改或删除的具体内容。"
 
     def _save(self, content, action="/remember", *, ask_first=False):
         if self.store.find_exact(content):

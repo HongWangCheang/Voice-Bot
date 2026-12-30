@@ -62,7 +62,7 @@ def poll(conn, key, action):
 # Wait for Wake Word
 # ========================================
 
-def wait_for_wake():
+def wait_for_wake(*, on_idle=None):
 
     key = KEY_FILE.read_text(
         encoding="utf-8"
@@ -89,6 +89,21 @@ def wait_for_wake():
             )
         ) as conn:
 
+            def pause_for_reminder():
+                # 板端释放麦克风之前会拒绝 /play，必须等到 OFF。
+                try:
+                    for _ in range(3):
+                        state = poll(conn, key, "stop")
+                        if state == b"OFF":
+                            return
+                        if state != b"STOPPING":
+                            break
+                        sleep(0.1)
+                    raise RuntimeError("未能暂停唤醒监听。")
+                finally:
+                    # 播报期间旧连接可能已超时。下一次 poll 重新连接并恢复监听。
+                    conn.close()
+
             while True:
 
                 status = poll(
@@ -106,6 +121,9 @@ def wait_for_wake():
                     raise RuntimeError(
                         "唤醒接口返回了未知状态。"
                     )
+
+                if on_idle is not None:
+                    on_idle(before_play=pause_for_reminder)
 
                 sleep(0.35)
 

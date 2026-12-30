@@ -19,11 +19,18 @@ namespace face {
     constexpr int EYE_WIDTH = 24;
     constexpr int EYE_HEIGHT = 48;
 
+    struct EyeShape {
+        int arch = 0;
+        int slant = 0;
+        int glint = 0;
+    };
+
     // 计算眼睛区域内一个像素的颜色
     uint16_t eye_pixel(
         int dx,
         int dy,
-        int openness
+        int openness,
+        const EyeShape& shape = {}
     );
 
 
